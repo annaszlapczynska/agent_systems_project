@@ -36,7 +36,7 @@
                     <arguments>
                         <argument>-gui</argument>
                         <argument>-agents</argument>
-                        <argument>user:pl.edu.pg.mas.travel.agents.UserAgent;planner:pl.edu.pg.mas.travel.agents.PlannerAgent</argument>
+                        <argument>user:org.example.agents.UserAgent;planner:org.example.agents.PlannerAgent</argument>
                     </arguments>
                 </configuration>
             </plugin>
