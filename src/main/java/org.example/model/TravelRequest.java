@@ -38,4 +38,10 @@ public class TravelRequest implements Serializable {
     public double getMaxTransportEur() { return maxTransportEur; }
     public String getPreferredMode() { return preferredMode; }
     public int getMaxTransportDurationMin() { return maxTransportDurationMin; }
+
+    public double getMaxHotelPerNightEur() { return maxHotelPerNightEur; }
+    public int getNights() { return nights; }
+    public double getMinHotelRating() { return minHotelRating; }
+    public double getMaxCenterDistanceKm() { return maxCenterDistanceKm; }
+    public boolean isNegotiationEnabled() { return negotiationEnabled; }
 }
