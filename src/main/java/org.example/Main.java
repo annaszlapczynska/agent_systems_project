@@ -10,11 +10,11 @@ import jade.core.behaviours.WakerBehaviour;
 import jade.domain.DFService;
 import jade.domain.FIPAAgentManagement.DFAgentDescription;
 import jade.domain.FIPAAgentManagement.ServiceDescription;
+import jade.domain.FIPAException;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 import jade.wrapper.AgentContainer;
 import jade.wrapper.AgentController;
-import org.example.model.TransportOption;
 import org.example.model.TravelRequest;
 
 import java.io.BufferedReader;
@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -55,6 +56,18 @@ public class Main {
                     new Object[]{"AIR"}
             );
 
+            AgentController westHotelsAgent = mainContainer.createNewAgent(
+                    "westHotelsAgent",
+                    "org.example.agents.AccommodationAgent",
+                    new Object[]{"WEST"}
+            );
+
+            AgentController eastHotelsAgent = mainContainer.createNewAgent(
+                    "eastHotelsAgent",
+                    "org.example.agents.AccommodationAgent",
+                    new Object[]{"EAST"}
+            );
+
             // Create the test agent (static nested class so it doesn't pollute production packages)
             // Argument specifies how many CSV rows to read and send during this test run
             AgentController csvTester = mainContainer.createNewAgent(
@@ -66,6 +79,8 @@ public class Main {
             // Start all agents asynchronously on the JADE platform
             trainAgent.start();
             airAgent.start();
+            westHotelsAgent.start();
+            eastHotelsAgent.start();
             csvTester.start();
         } catch (Exception e) {
             e.printStackTrace();
@@ -102,16 +117,15 @@ public class Main {
 
         private void runTest() {
             try {
-                // Build a DF search template matching any agent advertising service type "transport-service"
-                DFAgentDescription template = new DFAgentDescription();
-                ServiceDescription sd = new ServiceDescription();
-                sd.setType("transport-service");
-                template.addServices(sd);
+                DFAgentDescription[] transportProviders = findProviders("transport-service");
+                DFAgentDescription[] accommodationProviders = findProviders("accommodation-service");
+                System.out.println("[CsvTester] Found " + transportProviders.length + " transport provider(s) and "
+                        + accommodationProviders.length + " accommodation provider(s).");
 
-                // Query JADE's Directory Facilitator for matching service providers
-                DFAgentDescription[] providers = DFService.search(this, template);
-                System.out.println("[CsvTester] Found " + providers.length + " transport provider(s).");
-                if (providers.length == 0) {
+                List<DFAgentDescription> providers = new ArrayList<>();
+                providers.addAll(Arrays.asList(transportProviders));
+                providers.addAll(Arrays.asList(accommodationProviders));
+                if (providers.isEmpty()) {
                     return;
                 }
 
@@ -123,7 +137,7 @@ public class Main {
                 }
 
                 // Each request is sent to every discovered transport provider
-                int expectedReplies = requests.size() * providers.length;
+                int expectedReplies = requests.size() * providers.size();
 
                 for (TravelRequest req : requests) {
                     for (DFAgentDescription provider : providers) {
@@ -159,12 +173,10 @@ public class Main {
 
                             if (reply.getPerformative() == ACLMessage.INFORM) {
                                 try {
-                                    // Deserialize the returned list of matching TransportOption objects
-                                    @SuppressWarnings("unchecked")
-                                    List<TransportOption> results = (List<TransportOption>) reply.getContentObject();
+                                    List<?> results = (List<?>) reply.getContentObject();
                                     System.out.println("[CsvTester] [" + conv + "] INFORM from " + from
                                             + " -> " + results.size() + " option(s)");
-                                    for (TransportOption opt : results) {
+                                    for (Object opt : results) {
                                         System.out.println("    " + opt);
                                     }
                                 } catch (Exception e) {
@@ -189,6 +201,14 @@ public class Main {
             } catch (Exception e) {
                 e.printStackTrace();
             }
+        }
+
+        private DFAgentDescription[] findProviders(String serviceType) throws FIPAException {
+            DFAgentDescription template = new DFAgentDescription();
+            ServiceDescription sd = new ServiceDescription();
+            sd.setType(serviceType);
+            template.addServices(sd);
+            return DFService.search(this, template);
         }
 
         /**
