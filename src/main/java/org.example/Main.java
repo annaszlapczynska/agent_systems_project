@@ -16,7 +16,8 @@ import jade.lang.acl.MessageTemplate;
 import jade.wrapper.AgentContainer;
 import jade.wrapper.AgentController;
 import org.example.model.TravelRequest;
-
+import org.example.agents.PlannerAgent;
+import org.example.agents.UserAgent;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -48,6 +49,14 @@ public class Main {
                     "org.example.agents.TransportAgent",
                     new Object[]{"TRAIN"}
             );
+
+            AgentController plannerAgent = mainContainer.createNewAgent(
+                    "plannerAgent",
+                    PlannerAgent.class.getName(), null);
+
+            AgentController userAgent = mainContainer.createNewAgent(
+                    "userAgent",
+                    UserAgent.class.getName(), null);
 
             // Create a second TransportAgent dedicated to AIR options
             AgentController airAgent = mainContainer.createNewAgent(
@@ -81,7 +90,12 @@ public class Main {
             airAgent.start();
             westHotelsAgent.start();
             eastHotelsAgent.start();
+
+            plannerAgent.start();
+            userAgent.start();
+
             csvTester.start();
+
         } catch (Exception e) {
             e.printStackTrace();
         }
