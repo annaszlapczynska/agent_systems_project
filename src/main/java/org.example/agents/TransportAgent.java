@@ -119,6 +119,10 @@ public class TransportAgent extends Agent {
                     send(reply);
                 } catch (Exception e) {
                     e.printStackTrace();
+                    ACLMessage failure = msg.createReply();
+                    failure.setPerformative(ACLMessage.FAILURE);
+                    failure.setContent("Could not process the transport search.");
+                    send(failure);
                 }
             } else {
                 block();

@@ -26,16 +26,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Entry point for running a local test harness of the transport subsystem inside JADE.
- * Starts the main container, spawns two TransportAgent instances (TRAIN and AIR),
- * and runs a temporary nested test agent that feeds requests from a CSV file.
- */
 public class Main {
 
     public static void main(String[] args) {
         try {
-            // Obtain the singleton JADE runtime and configure a Main Container with the RMA GUI enabled
             Runtime runtime = Runtime.instance();
             Profile profile = new ProfileImpl();
             profile.setParameter(Profile.GUI, "true");
@@ -43,7 +37,6 @@ public class Main {
             AgentContainer mainContainer = runtime.createMainContainer(profile);
             System.out.println("JADE main container started: " + mainContainer.getName());
 
-            // Create a TransportAgent dedicated to TRAIN options (passed via agent startup arguments)
             AgentController trainAgent = mainContainer.createNewAgent(
                     "trainAgent",
                     "org.example.agents.TransportAgent",
@@ -58,7 +51,6 @@ public class Main {
                     "userAgent",
                     UserAgent.class.getName(), null);
 
-            // Create a second TransportAgent dedicated to AIR options
             AgentController airAgent = mainContainer.createNewAgent(
                     "airAgent",
                     "org.example.agents.TransportAgent",
@@ -77,7 +69,6 @@ public class Main {
                     new Object[]{"EAST"}
             );
 
-            // Create the test agent (static nested class so it doesn't pollute production packages)
             // Argument specifies how many CSV rows to read and send during this test run
             AgentController csvTester = mainContainer.createNewAgent(
                     "csvTester",
@@ -85,7 +76,6 @@ public class Main {
                     new Object[]{5} // Change to 500 to test the full dataset
             );
 
-            // Start all agents asynchronously on the JADE platform
             trainAgent.start();
             airAgent.start();
             westHotelsAgent.start();
@@ -107,14 +97,12 @@ public class Main {
      * and logging INFORM / REFUSE replies.
      */
     public static class CsvTesterAgent extends Agent {
-        // Classpath location resolved from src/main/resources/data/europe_travel_user_requests_500.csv
         private static final String REQUESTS_CSV = "/data/europe_travel_user_requests_500.csv";
         private int maxRows = 5;
 
         @Override
         protected void setup() {
-            // Read optional row-limit argument passed when creating this agent
-            Object[] args = getArguments();
+            Object[] args = getArguments(); // optional row limiting argument
             if (args != null && args.length > 0) {
                 maxRows = Integer.parseInt(args[0].toString());
             }
@@ -143,7 +131,6 @@ public class Main {
                     return;
                 }
 
-                // Load up to maxRows travel requests from the CSV resource
                 List<TravelRequest> requests = loadRequests(maxRows);
                 System.out.println("[CsvTester] Loaded " + requests.size() + " request(s) from " + REQUESTS_CSV);
                 if (requests.isEmpty()) {
@@ -157,10 +144,8 @@ public class Main {
                     for (DFAgentDescription provider : providers) {
                         AID aid = provider.getName();
 
-                        // Create an ACL REQUEST message carrying a serialized TravelRequest object
                         ACLMessage msg = new ACLMessage(ACLMessage.REQUEST);
                         msg.addReceiver(aid);
-                        // Tag the conversation ID so replies can be traced back to request + agent
                         msg.setConversationId(req.getRequestId() + ":" + aid.getLocalName());
                         msg.setContentObject(req);
                         send(msg);
@@ -173,7 +158,6 @@ public class Main {
 
                     @Override
                     public void action() {
-                        // Match only INFORM (matching options found) or REFUSE (no matching options)
                         MessageTemplate mt = MessageTemplate.or(
                                 MessageTemplate.MatchPerformative(ACLMessage.INFORM),
                                 MessageTemplate.MatchPerformative(ACLMessage.REFUSE)
@@ -197,17 +181,14 @@ public class Main {
                                     e.printStackTrace();
                                 }
                             } else {
-                                // Provider had no options satisfying the request constraints
                                 System.out.println("[CsvTester] [" + conv + "] REFUSE from " + from
                                         + " -> " + reply.getContent());
                             }
 
-                            // Print completion summary once all expected responses have arrived
                             if (receivedCount >= expectedReplies) {
                                 System.out.println("[CsvTester] Completed (" + receivedCount + "/" + expectedReplies + " replies).");
                             }
                         } else {
-                            // Suspend this behaviour until a new matching ACL message arrives
                             block();
                         }
                     }
@@ -238,7 +219,6 @@ public class Main {
             }
 
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                // Read and log the CSV column header line so column positions can be verified easily
                 String header = reader.readLine();
                 System.out.println("[CsvTester] Header: " + header);
 
@@ -247,10 +227,9 @@ public class Main {
                 while ((line = reader.readLine()) != null && list.size() < limit) {
                     lineNo++;
                     if (line.trim().isEmpty()) {
-                        continue; // Skip blank lines
+                        continue;
                     }
 
-                    // split(",", -1) preserves trailing empty columns instead of dropping them
                     String[] c = line.split(",", -1);
                     String neg = c[10].trim().toLowerCase();
                     boolean negotiationEnabled = neg.equals("true") || neg.equals("yes") || neg.equals("1");

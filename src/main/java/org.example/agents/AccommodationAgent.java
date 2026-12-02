@@ -25,8 +25,9 @@ import java.util.stream.Collectors;
 public class AccommodationAgent extends Agent {
     private String assignedRegion; // "WEST" or "EAST"
     private List<AccommodationOption> dataset = new ArrayList<>();
-    // Tracks last offered nightly price per conversationId during multi-round negotiation
-    private Map<String, Double> activeOffers = new HashMap<>();
+    private Map<String, ActiveOffer> activeOffers = new HashMap<>();
+
+    private record ActiveOffer(String propertyId, double nightlyPrice) {}
 
     @Override
     protected void setup() {
@@ -77,7 +78,7 @@ public class AccommodationAgent extends Agent {
         }
 
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-            reader.readLine(); // Skip header row
+            reader.readLine();
             String line;
             while ((line = reader.readLine()) != null) {
                 if (line.trim().isEmpty()) {
@@ -118,10 +119,10 @@ public class AccommodationAgent extends Agent {
                 .filter(opt -> opt.getDistanceCenterKm() <= req.getMaxCenterDistanceKm())
                 .filter(opt -> {
                     boolean canNegotiate = req.isNegotiationEnabled() && opt.isNegotiationEnabled();
-                    double effectiveMaxNightly = canNegotiate
-                            ? req.getMaxHotelPerNightEur() * 1.20
-                            : req.getMaxHotelPerNightEur();
-                    return opt.getNightlyPriceEur() <= effectiveMaxNightly;
+                    double lowestPrice = canNegotiate
+                            ? opt.getMinPricePerNightEur()
+                            : opt.getNightlyPriceEur();
+                    return lowestPrice <= req.getMaxHotelPerNightEur();
                 })
                 .collect(Collectors.toList());
     }
@@ -152,6 +153,10 @@ public class AccommodationAgent extends Agent {
                     send(reply);
                 } catch (Exception e) {
                     e.printStackTrace();
+                    ACLMessage failure = msg.createReply();
+                    failure.setPerformative(ACLMessage.FAILURE);
+                    failure.setContent("Could not process the accommodation search.");
+                    send(failure);
                 }
             } else {
                 block();
@@ -159,12 +164,6 @@ public class AccommodationAgent extends Agent {
         }
     }
 
-    /**
-     * Handles negotiation messages:
-     * - CFP / PROPOSE with content "propertyId;targetNightlyPrice"
-     * - ACCEPT_PROPOSAL -> INFORM with "CONFIRMED;<propertyId>;<finalNightlyPrice>"
-     * - REJECT_PROPOSAL -> cleans up conversation state
-     */
     private class HandleNegotiationBehaviour extends CyclicBehaviour {
         @Override
         public void action() {
@@ -191,15 +190,17 @@ public class AccommodationAgent extends Agent {
             switch (msg.getPerformative()) {
                 case ACLMessage.CFP:
                 case ACLMessage.PROPOSE: {
-                    String[] parts = msg.getContent().split(";");
-                    if (parts.length < 2) {
+                    String propertyId;
+                    double buyerTarget;
+                    try {
+                        String[] parts = msg.getContent().split(";");
+                        propertyId = parts[0].trim();
+                        buyerTarget = Double.parseDouble(parts[1].trim());
+                    } catch (NullPointerException | ArrayIndexOutOfBoundsException | NumberFormatException e) {
                         reply.setPerformative(ACLMessage.NOT_UNDERSTOOD);
                         reply.setContent("Expected format: propertyId;targetNightlyPrice");
                         break;
                     }
-
-                    String propertyId = parts[0].trim();
-                    double buyerTarget = Double.parseDouble(parts[1].trim());
 
                     AccommodationOption opt = dataset.stream()
                             .filter(o -> o.getPropertyId().equalsIgnoreCase(propertyId))
@@ -212,12 +213,15 @@ public class AccommodationAgent extends Agent {
                         break;
                     }
 
-                    double currentOffer = activeOffers.getOrDefault(convId, opt.getNightlyPriceEur());
+                    ActiveOffer previous = activeOffers.get(convId);
+                    double currentOffer = previous != null && previous.propertyId().equals(opt.getPropertyId())
+                            ? previous.nightlyPrice()
+                            : opt.getNightlyPriceEur();
                     double floorPrice = opt.getMinPricePerNightEur();
 
                     if (!opt.isNegotiationEnabled()) {
                         if (buyerTarget >= opt.getNightlyPriceEur()) {
-                            activeOffers.put(convId, opt.getNightlyPriceEur());
+                            activeOffers.put(convId, new ActiveOffer(opt.getPropertyId(), opt.getNightlyPriceEur()));
                             reply.setPerformative(ACLMessage.PROPOSE);
                             reply.setContent(propertyId + ";" + formatPrice(opt.getNightlyPriceEur()));
                         } else {
@@ -229,30 +233,30 @@ public class AccommodationAgent extends Agent {
                     }
 
                     if (buyerTarget >= currentOffer) {
-                        activeOffers.put(convId, currentOffer);
+                        activeOffers.put(convId, new ActiveOffer(opt.getPropertyId(), currentOffer));
                         reply.setPerformative(ACLMessage.PROPOSE);
                         reply.setContent(propertyId + ";" + formatPrice(currentOffer));
                     } else if (buyerTarget >= floorPrice) {
                         double counterOffer = Math.max(floorPrice, (currentOffer + buyerTarget) / 2.0);
-                        activeOffers.put(convId, counterOffer);
+                        activeOffers.put(convId, new ActiveOffer(opt.getPropertyId(), counterOffer));
                         reply.setPerformative(ACLMessage.PROPOSE);
                         reply.setContent(propertyId + ";" + formatPrice(counterOffer));
-                    } else if (currentOffer > floorPrice) {
-                        activeOffers.put(convId, floorPrice);
-                        reply.setPerformative(ACLMessage.PROPOSE);
-                        reply.setContent(propertyId + ";" + formatPrice(floorPrice));
                     } else {
                         activeOffers.remove(convId);
                         reply.setPerformative(ACLMessage.REJECT_PROPOSAL);
-                        reply.setContent("Minimum acceptable nightly price is " + formatPrice(floorPrice));
+                        reply.setContent("Offer for " + propertyId + " is too low.");
                     }
                     break;
                 }
                 case ACLMessage.ACCEPT_PROPOSAL: {
-                    double finalPrice = activeOffers.getOrDefault(convId, 0.0);
-                    activeOffers.remove(convId);
-                    reply.setPerformative(ACLMessage.INFORM);
-                    reply.setContent("CONFIRMED;" + formatPrice(finalPrice));
+                    ActiveOffer accepted = activeOffers.remove(convId);
+                    if (accepted == null) {
+                        reply.setPerformative(ACLMessage.FAILURE);
+                        reply.setContent("No active offer to accept.");
+                    } else {
+                        reply.setPerformative(ACLMessage.INFORM);
+                        reply.setContent("CONFIRMED;" + formatPrice(accepted.nightlyPrice()));
+                    }
                     break;
                 }
                 case ACLMessage.REJECT_PROPOSAL: {

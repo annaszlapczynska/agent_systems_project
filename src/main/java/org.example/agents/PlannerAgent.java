@@ -44,7 +44,8 @@ public class PlannerAgent extends Agent {
                         handleUserRequest(message);
 
                     } else if (message.getPerformative() == ACLMessage.INFORM
-                            || message.getPerformative() == ACLMessage.REFUSE) {
+                            || message.getPerformative() == ACLMessage.REFUSE
+                            || message.getPerformative() == ACLMessage.FAILURE) {
                         handleProviderReply(message);
                     }
                 } else {
@@ -221,6 +222,10 @@ public class PlannerAgent extends Agent {
                 );
                 e.printStackTrace();
             }
+
+        } else if (message.getPerformative() == ACLMessage.FAILURE) {
+            System.err.println("[PlannerAgent] " + providerName
+                    + " failed: " + message.getContent());
 
         } else {
             System.out.println("[PlannerAgent] " + providerName
